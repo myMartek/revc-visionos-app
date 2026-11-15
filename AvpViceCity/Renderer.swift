@@ -300,6 +300,7 @@ actor Renderer {
     var didPushFoveCurve = false             // one-time: sampled the compositor optical curve + pushed to reVC
     var hudQuadVertexBuffer: MTLBuffer?       // head-locked HUD quad, rebuilt on aspect change
     var hudQuadAspect: Float = 0              // width/height the HUD vertex buffer was built for
+    var statsPanelVertexBuffer: MTLBuffer?    // head-locked performance panel quad (VCStatsPanel.swift)
     var menuQuadVertexBuffer: MTLBuffer?      // head-locked menu panel quad (own depth/size)
     var menuQuadAspect: Float = 0
     var splashScreenVertexBuffer: MTLBuffer?  // head-locked full-FOV splash quad at menu depth
@@ -790,6 +791,10 @@ actor Renderer {
             renderStatsBars(drawables: drawables, commandBuffer: commandBuffer)
         }
 
+        // The performance panel (Create + Options, or Settings › Performance panel), over everything else.
+        encodeStatsPanel(drawables: drawables, commandBuffer: commandBuffer)
+        VCStatsPanel.shared.displayFrame(commandBuffer)
+
         // Present LAST: base clear, optional triangle, game quad and stats bars
         // are all encoded above. Anything encoded AFTER encodePresent never
         // reaches the display, so presentation must come after every content pass.
@@ -1158,6 +1163,8 @@ actor Renderer {
             }
             heldIndex = ready.index
             heldWaitValue = ready.wait_value
+            // Performance panel: one more picture of the game (nothing is counted while it is hidden).
+            VCStatsPanel.shared.gameFrame(width: Int(ready.width), height: Int(ready.height))
             heldEyeCount = ready.eye_count   // the C side decides mono (1) vs stereo (2)
             heldWorldValid = ready.world_valid != 0
             hasHeldFrame = true
@@ -1722,6 +1729,21 @@ actor Renderer {
             renderEncoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             renderEncoder.endEncoding()
         }
+    }
+
+    /// The performance panel: one more head-locked quad through the HUD pipeline (premultiplied alpha, no depth), while it
+    /// is shown and its picture has been drawn.
+    private func encodeStatsPanel(drawables: [LayerRenderer.Drawable], commandBuffer: MTLCommandBuffer) {
+        guard let texture = VCStatsPanel.shared.texture() else { return }
+        if statsPanelVertexBuffer == nil {
+            let verts = VCStatsPanel.quadVertices()
+            statsPanelVertexBuffer = verts.withUnsafeBytes {
+                device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: [.storageModeShared])
+            }
+            statsPanelVertexBuffer?.label = "StatsPanelVertices"
+        }
+        guard let quad = statsPanelVertexBuffer else { return }
+        encodeGameHud(drawables: drawables, commandBuffer: commandBuffer, texture: texture, quadOverride: quad)
     }
 
     /// View matrix for quads whose vertices are defined in device (head) space. Playing:

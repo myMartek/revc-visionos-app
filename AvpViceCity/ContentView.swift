@@ -42,198 +42,172 @@ struct ContentView: View {
     @State private var gameSize: Int64 = GameFiles.installedSize()
 
     private var lastExportText: String {
-        guard lastExportTimestamp > 0 else { return "Never exported" }
+        guard lastExportTimestamp > 0 else { return vcT("Never exported", "Noch nie gesichert") }
         let d = Date(timeIntervalSince1970: lastExportTimestamp)
-        return "Last export: " + d.formatted(date: .abbreviated, time: .shortened)
+        return vcT("Last export: ", "Zuletzt gesichert: ") + d.formatted(date: .abbreviated, time: .shortened)
     }
 
     // The front (StartFront.swift) or the settings behind it.
     @State private var showSettings = false
+    @State private var advancedOpen = false
+    @AppStorage(VCStatsPanel.settingKey) private var statsPanelAtStart = false
 
-    /// Everything the launcher had before the front existed, unchanged but for the header.
+    private var running: Bool { appModel.immersiveSpaceState != .closed }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The settings, laid out as those of every game AVP Play builds (Klepton's BootView.settingsPage and PlayerSettingsView):
+    /// in the window rather than over it, what a player may change in sections with a grey sentence each, then Advanced, and
+    /// Done to go back to the front. The settings themselves are the ones this launcher always had.
     private var settingsPage: some View {
-        VStack(spacing: 22) {
-            ZStack {
-                Text(StartFront.productTitle)
-                    .font(.title2).fontWeight(.bold)
-                HStack {
-                    Button { showSettings = false } label: {
-                        Label(vcT("Back", "Zurück"), systemImage: "chevron.left")
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    note(vcT("The game's own options (draw distance, controls, language, radio, subtitles) are in its menu: press Options (Menu) while you play.",
+                             "Die eigenen Optionen des Spiels (Sichtweite, Steuerung, Sprache, Radio, Untertitel) sind in seinem Menü: im Spiel Options (Menü) drücken."))
+                    GroupBox(vcT("Picture", "Bild")) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(vcT("Resolution per eye", "Auflösung je Auge"))
+                                Spacer()
+                                Text(GameSettings.resLabel(res)).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            Picker(vcT("Resolution per eye", "Auflösung je Auge"), selection: $res) {
+                                ForEach(GameSettings.resOptions, id: \.self) { n in Text("\(n + 1)").tag(n) }
+                            }
+                            .pickerStyle(.segmented).labelsHidden()
+                            note(vcT("How many pixels the game draws for each eye. Higher is sharper and costs graphics time; lower it if the picture stutters. 5 is the default.",
+                                     "Wie viele Pixel das Spiel für jedes Auge zeichnet. Höher ist schärfer und kostet Grafikzeit; verringern, wenn das Bild ruckelt. 5 ist der Standard."))
+                            Text(vcT("Edge smoothing (MSAA)", "Kantenglättung (MSAA)"))
+                            Picker("MSAA", selection: $msaa) {
+                                ForEach(GameSettings.msaaOptions, id: \.self) { n in
+                                    Text(n == 0 ? vcT("Off", "Aus") : "\(n)x").tag(n)
+                                }
+                            }
+                            .pickerStyle(.segmented).labelsHidden()
+                            note(vcT("Smooths the stair steps on edges. 4x is the default on a Vision Pro with M5, 2x on one with M2.",
+                                     "Glättet die Treppenstufen an Kanten. 4x ist der Standard auf einer Vision Pro mit M5, 2x auf einer mit M2."))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Spacer()
-                }
-            }
-
-            // Two columns: render/controls settings left, save games + game files right.
-            // The right-hand cards stretch to the left column's height so both columns
-            // end on the same line.
-            HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 18) {
-                // HUD size
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("HUD Size")
-                        Spacer()
-                        Text(String(format: "%.2fx", hudSize))
-                            .monospacedDigit().foregroundStyle(.secondary)
+                    GroupBox(vcT("HUD", "Anzeigen im Spiel")) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(vcT("Size", "Größe"))
+                                Slider(value: $hudSize, in: 0...1, step: 0.05)
+                                Text(String(format: "%.2fx", hudSize)).monospacedDigit().foregroundStyle(.secondary).frame(width: 60)
+                            }
+                            note(vcT("How large the map, health, money and the game's texts appear in front of you.",
+                                     "Wie groß Karte, Gesundheit, Geld und die Texte des Spiels vor dir erscheinen."))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Slider(value: $hudSize, in: 0...1, step: 0.05)
-                }
-
-                // MSAA (anti-aliasing)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("MSAA (Anti-Aliasing)")
-                    Picker("MSAA", selection: $msaa) {
-                        ForEach(GameSettings.msaaOptions, id: \.self) { n in
-                            Text(n == 0 ? "Off" : "\(n)x").tag(n)
+                    GroupBox(vcT("Controls", "Steuerung")) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(vcT("Aim and look speed", "Ziel- und Blickgeschwindigkeit"))
+                                Slider(value: $aimSensitivity, in: 0.1...2.0, step: 0.05)
+                                Text(String(format: "%.2fx", aimSensitivity)).monospacedDigit().foregroundStyle(.secondary).frame(width: 60)
+                            }
+                            note(vcT("How fast the right stick turns the camera and the aim. 1.00x is the game's own speed.",
+                                     "Wie schnell der rechte Stick Kamera und Zielen dreht. 1.00x ist die Geschwindigkeit des Spiels."))
+                            note(vcT("The game uses its PlayStation 2 layout, shown in the game under Options → Controller Setup. In a vehicle, View (Create) switches the camera, first person included. Aiming is easiest with a rifle: press RB (R1) for the scope and aim with your head.",
+                                     "Das Spiel nutzt seine PlayStation-2-Belegung, im Spiel in den Optionen bei der Controller-Belegung zu sehen. Im Fahrzeug schaltet View (Create) die Kamera um, auch in die Ich-Perspektive. Zielen geht am leichtesten mit einem Gewehr: RB (R1) für das Zielfernrohr, dann mit dem Kopf zielen."))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    GroupBox(vcT("Performance panel", "Leistungsanzeige")) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Toggle(vcT("Show from the start", "Von Anfang an zeigen"), isOn: $statsPanelAtStart)
+                            note(vcT("Frame rate, graphics and processor time, memory and heat, above the middle of the view. In the game, hold Create and Options (View and Menu) together for a second to show it or hide it.",
+                                     "Bildrate, Grafik- und Prozessorzeit, Speicher und Wärme, über der Mitte des Blickfelds. Im Spiel Create und Options (View und Menü) eine Sekunde zusammen halten, um sie zu zeigen oder auszublenden."))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    GroupBox(vcT("Saved games", "Spielstände")) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(vcT("\(SaveGameStore.localSaves().count) slot(s) used", "\(SaveGameStore.localSaves().count) Platz/Plätze belegt"))
+                                Spacer()
+                                Text(lastExportText).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            HStack(spacing: 10) {
+                                Button { showExportPicker = true } label: {
+                                    Label(vcT("Export…", "Sichern …"), systemImage: "square.and.arrow.up")
+                                }
+                                .disabled(running || SaveGameStore.localSaves().isEmpty)
+                                Button { showImportPicker = true } label: {
+                                    Label(vcT("Import…", "Einspielen …"), systemImage: "square.and.arrow.down")
+                                }
+                                .disabled(running)
+                            }
+                            note(vcT("Export copies the saves and settings into a dated folder of your choice. Import takes saves only, unless you also choose settings. Deleting the app deletes the saves too: export first.",
+                                     "Sichern kopiert Spielstände und Einstellungen in einen datierten Ordner deiner Wahl. Einspielen übernimmt nur Spielstände, außer du wählst die Einstellungen dazu. Wer die App löscht, löscht auch die Spielstände: vorher sichern."))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    GroupBox(vcT("Game files", "Spieldateien")) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                if gameInstalled {
+                                    Label(vcT("Installed, \(ByteCountFormatter.string(fromByteCount: gameSize, countStyle: .file))",
+                                              "Installiert, \(ByteCountFormatter.string(fromByteCount: gameSize, countStyle: .file))"),
+                                          systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                                } else {
+                                    Label(vcT("Not installed", "Nicht installiert"), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                }
+                                Spacer()
+                                Button { showInstallPicker = true } label: {
+                                    Label(gameInstalled ? vcT("Replace from a ZIP…", "Aus einem ZIP ersetzen …") : vcT("Install from a ZIP…", "Aus einem ZIP installieren …"),
+                                          systemImage: "folder.badge.plus")
+                                }
+                                .disabled(running)
+                                Button { showInstructions = true } label: { Image(systemName: "info.circle") }
+                                    .buttonStyle(.borderless)
+                                    .popover(isPresented: $showInstructions, arrowEdge: .trailing) { instructionsPopover }
+                            }
+                            note(vcT("AVP Play copies the game files from your own Steam copy when it installs the app. A ZIP of another classic PC copy works too; the Definitive Edition does not.",
+                                     "AVP Play kopiert die Spieldateien aus deiner eigenen Steam-Fassung, wenn es die App installiert. Ein ZIP einer anderen klassischen PC-Fassung geht auch, die Definitive Edition nicht."))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Label(vcT("Changes apply the next time you start the game.", "Änderungen gelten beim nächsten Start des Spiels."),
+                          systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+                    DisclosureGroup(vcT("Advanced", "Erweitert"), isExpanded: $advancedOpen) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            GroupBox(vcT("Defaults", "Standardwerte")) {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Button {
+                                        hudSize = GameSettings.hudSizeDefault
+                                        msaa = GameSettings.msaaDefault
+                                        res = GameSettings.resDefault
+                                        aimSensitivity = GameSettings.aimSensitivityDefault
+                                    } label: {
+                                        Label(vcT("Reset to the \(GameSettings.isM2Device ? "M2" : "M5") defaults", "Auf die Standardwerte für \(GameSettings.isM2Device ? "M2" : "M5") zurücksetzen"),
+                                              systemImage: "arrow.counterclockwise")
+                                    }
+                                    .disabled(running)
+                                    note(vcT("Picture, HUD and controls above. The game's own options have their own reset in its menu.",
+                                             "Bild, Anzeigen und Steuerung von oben. Die eigenen Optionen des Spiels haben ihr eigenes Zurücksetzen in seinem Menü."))
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            GroupBox(vcT("About this app", "Über diese App")) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("reVC for visionOS · LowRiderXR · github.com/LowRiderXR/revc-visionos-app").font(.callout)
+                                    Text(vcT("Version", "Version") + " \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))")
+                                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
+                        .padding(.top, 10)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
                 }
-
-                // Render resolution per eye (VC_RES step)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Resolution per Eye")
-                        Spacer()
-                        Text(GameSettings.resLabel(res))
-                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    Picker("Resolution", selection: $res) {
-                        ForEach(GameSettings.resOptions, id: \.self) { n in
-                            Text("\(n)").tag(n)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
-
-                // Aim sensitivity (right stick)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Aim Sensitivity")
-                        Spacer()
-                        Text(String(format: "%.2fx", aimSensitivity))
-                            .monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    Slider(value: $aimSensitivity, in: 0.1...2.0, step: 0.05)
-                }
-
-                // Back to the device defaults (M5: MSAA 4; M2: MSAA 2). Launcher settings
-                // only -- the in-game options (draw distance, map memory) have their own
-                // "restore defaults" in the game menu.
-                HStack {
-                    Spacer()
-                    Button {
-                        hudSize = GameSettings.hudSizeDefault
-                        msaa = GameSettings.msaaDefault
-                        res = GameSettings.resDefault
-                        aimSensitivity = GameSettings.aimSensitivityDefault
-                    } label: {
-                        Label("Reset to \(GameSettings.isM2Device ? "M2" : "M5") Defaults", systemImage: "arrow.counterclockwise")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(appModel.immersiveSpaceState != .closed)
+                .padding(.horizontal, 40).padding(.vertical, 24)
+            }
+            .navigationTitle(vcT("Settings", "Einstellungen"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(vcT("Done", "Fertig")) { showSettings = false }
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-
-            VStack(spacing: 20) {
-            // Save games: export to a folder of your choice (new time-stamped sub-folder),
-            // import from a folder (saves only by default; asks before replacing slots).
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Save Games")
-                    Spacer()
-                    Text("\(SaveGameStore.localSaves().count) slot(s)")
-                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                }
-                HStack(spacing: 10) {
-                    Button { showExportPicker = true } label: {
-                        Label("Export…", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                    }
-                    .disabled(appModel.immersiveSpaceState != .closed || SaveGameStore.localSaves().isEmpty)
-                    Button { showImportPicker = true } label: {
-                        Label("Import…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
-                    }
-                    .disabled(appModel.immersiveSpaceState != .closed)
-                }
-                .buttonStyle(.bordered)
-                HStack {
-                    Text(lastExportText)
-                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                    Spacer()
-                }
-                Text("Export copies the saves and settings into a dated folder. Import takes saves only, unless you also choose settings.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(12)
-            .fixedSize(horizontal: false, vertical: true)   // never shorter than the text needs (no "Grand T…")
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-
-            // Game files: the original PC game data, installed once into Documents/Game/.
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Game Files")
-                    Spacer()
-                    if gameInstalled {
-                        Label("Installed, \(ByteCountFormatter.string(fromByteCount: gameSize, countStyle: .file))", systemImage: "checkmark.circle.fill")
-                            .font(.caption).monospacedDigit().foregroundStyle(.green)
-                    } else {
-                        Label("Not installed", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption).foregroundStyle(.orange)
-                    }
-                    Button { showInstructions = true } label: {
-                        Image(systemName: "info.circle")
-                    }
-                    .buttonStyle(.borderless)
-                    .popover(isPresented: $showInstructions, arrowEdge: .trailing) { instructionsPopover }
-                }
-                // No Remove button: broken or new data is handled by Replace, and space is
-                // freed by exporting the saves and deleting the app -- one less way to
-                // delete something by accident.
-                Button { showInstallPicker = true } label: {
-                    Label(gameInstalled ? "Replace…" : "Install…", systemImage: "folder.badge.plus").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(appModel.immersiveSpaceState != .closed)
-                // Literal strings so the markdown link is parsed (Text(String) would not).
-                // The Rockstar Store "Grand Theft Auto: The Trilogy" is the classic 2005
-                // compilation of the original games (checked 2026-10-05), not the Definitive Edition.
-                if gameInstalled {
-                    Text("To replace, choose a ZIP of your Vice City PC folder, for example from iCloud Drive. Original PC version only, not the Definitive Edition ([Rockstar Store](https://store.rockstargames.com/game/buy-grand-theft-auto-the-trilogy)).")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text("To install, choose a ZIP of your Vice City PC folder, for example from iCloud Drive. You need the original PC version, not the Definitive Edition; it is sold as [Grand Theft Auto: The Trilogy](https://store.rockstargames.com/game/buy-grand-theft-auto-the-trilogy) in the Rockstar Store. The (i) button explains the steps.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .padding(12)
-            .fixedSize(horizontal: false, vertical: true)   // never shorter than the text needs (no "Grand T…")
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-            }
-            .frame(maxWidth: .infinity)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-
-            Button(action: startGame) {
-                Label("Start Vice City", systemImage: "play.fill")
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(appModel.immersiveSpaceState != .closed || !gameInstalled)
-
-            Text(gameInstalled ? "Settings are saved automatically." : "Install the game files to start.")
-                .font(.caption).foregroundStyle(.secondary)
         }
-        .padding(28)
-        .frame(width: 780)
+        .frame(width: 1100, height: 620)
     }
 
     var body: some View {
@@ -411,6 +385,9 @@ struct ContentView: View {
         // Persisted settings -> environment, so the render loop + reVC read the chosen
         // values for THIS session (they read env after the immersive space opens).
         GameSettings.applyToEnvironment()
+        // Performance panel: shown at the start when the setting says so (Create + Options switch it in the game).
+        VCStatsPanel.shared.applySetting()
+        showSettings = false
 
         Task { @MainActor in
             guard appModel.immersiveSpaceState == .closed else { return }

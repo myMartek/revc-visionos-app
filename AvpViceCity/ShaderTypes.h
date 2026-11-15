@@ -25,6 +25,8 @@ typedef NSInteger EnumBackingType;
 // Expose the plain-C renderer boundary to Swift via this bridging header.
 // Guarded so it never enters Metal shader compilation.
 #include "VCPlatform.h"
+// The performance panel's GPU and shader counts (VCStatsPanel.swift).
+#include "VCGpuBusy.h"
 #endif
 
 #endif /* ShaderTypes_h */

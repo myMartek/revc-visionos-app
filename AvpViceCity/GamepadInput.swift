@@ -142,11 +142,26 @@ final class GamepadInput: NSObject, @unchecked Sendable {
         s.left_thumb  = (gp.leftThumbstickButton?.isPressed  ?? false) ? 1 : 0
         s.right_thumb = (gp.rightThumbstickButton?.isPressed ?? false) ? 1 : 0
 
-        s.menu    = gp.buttonMenu.isPressed ? 1 : 0
-        s.options = (gp.buttonOptions?.isPressed ?? false) ? 1 : 0
+        // Create + Options (View + Menu) held together switch the performance panel (VCStatsPanel.swift); a press of either
+        // reaches the game a quarter of a second late, once it is known not to be the start of that chord.
+        let menu = VCStatsPanel.shared.buttons(create: gp.buttonOptions?.isPressed ?? false,
+                                               options: gp.buttonMenu.isPressed, now: CACurrentMediaTime())
+        s.menu    = menu.options ? 1 : 0
+        s.options = menu.create ? 1 : 0
 
         vc_set_gamepad_state(&s)
+
+        // The controller reports changes only; while a press waits to be told apart, ask again a moment later.
+        if menu.again, !repushPending {
+            repushPending = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak gp] in
+                guard let self else { return }
+                self.repushPending = false
+                if let gp, self.current?.extendedGamepad === gp { self.push(gp) }
+            }
+        }
     }
+    private var repushPending = false
 }
 
 /// Controller vibration. reVC reports the motor strength (0..1, ShakeFreq/255) on the
