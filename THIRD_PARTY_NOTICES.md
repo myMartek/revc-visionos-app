@@ -87,9 +87,12 @@ built with the patches from https://github.com/LowRiderXR/visionos-angle-kit
 // POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## Klepton (ANGLE foveation patch) — MIT
+## Klepton (ANGLE foveation patch, performance panel) — MIT
 
 `klepton.patch` in visionos-angle-kit is derived from https://github.com/shinyquagsire23/Klepton.
+The performance panel of this fork (`AvpViceCity/KleptonMetrics.swift`, `VCGpuBusy.m`/`.h`, the button logic in
+`VCStatsPanel.swift`) is taken from the Klepton fork https://github.com/myMartek/Klepton (tag toolchain-890),
+under the same licence.
 
 ```
 Copyright (c) 2026 Max Thomas
