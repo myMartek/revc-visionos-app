@@ -47,10 +47,22 @@ struct ContentView: View {
         return "Last export: " + d.formatted(date: .abbreviated, time: .shortened)
     }
 
-    var body: some View {
+    // The front (StartFront.swift) or the settings behind it.
+    @State private var showSettings = false
+
+    /// Everything the launcher had before the front existed, unchanged but for the header.
+    private var settingsPage: some View {
         VStack(spacing: 22) {
-            Text("reVC for visionOS")
-                .font(.title2).fontWeight(.bold)
+            ZStack {
+                Text(StartFront.productTitle)
+                    .font(.title2).fontWeight(.bold)
+                HStack {
+                    Button { showSettings = false } label: {
+                        Label(vcT("Back", "Zurück"), systemImage: "chevron.left")
+                    }
+                    Spacer()
+                }
+            }
 
             // Two columns: render/controls settings left, save games + game files right.
             // The right-hand cards stretch to the left column's height so both columns
@@ -222,6 +234,19 @@ struct ContentView: View {
         }
         .padding(28)
         .frame(width: 780)
+    }
+
+    var body: some View {
+        Group {
+            if showSettings {
+                settingsPage
+            } else {
+                StartFront(gameInstalled: gameInstalled,
+                           starting: appModel.immersiveSpaceState != .closed,
+                           onStart: startGame,
+                           onSettings: { showSettings = true })
+            }
+        }
         .onAppear(perform: refreshGameStatus)
         .fileImporter(isPresented: $showInstallPicker, allowedContentTypes: [.zip]) { result in
             handleInstallSelection(result)

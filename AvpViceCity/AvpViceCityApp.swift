@@ -81,10 +81,10 @@ struct AvpViceCityApp: App {
                 .environment(appModel)
         }
         // On visionOS the window follows the Scene size, not the content's .frame.
-        // Tie it to the content; the default matches the two-column launcher so it
-        // opens without scrolling.
+        // Tie it to the content; the default matches the start front (StartFront.swift);
+        // Settings shrinks it to the two-column launcher.
         .windowResizability(.contentSize)
-        .defaultSize(width: 840, height: 640)
+        .defaultSize(width: 1100, height: 620)
 
         ImmersiveSpace(id: appModel.immersiveSpaceID) {
             ImmersiveSpaceContent(appModel: appModel)

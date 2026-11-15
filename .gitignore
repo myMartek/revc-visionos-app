@@ -9,3 +9,8 @@ xcuserdata/
 ThirdParty/openal-soft/lib/*.a
 ThirdParty/.downloads/
 release-assets/
+# AVP Play: what its toolchain adapter writes (tools/avpplay_toolchain/README.md)
+/AvpViceCity/AvpPlayArt/
+/tools/avpplay_toolchain/toolchain.json
+/tools/avpplay_toolchain/visionos/build/
+/tools/avpplay_toolchain/visionos/Assets.xcassets/
