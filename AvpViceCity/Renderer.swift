@@ -301,6 +301,7 @@ actor Renderer {
     var hudQuadVertexBuffer: MTLBuffer?       // head-locked HUD quad, rebuilt on aspect change
     var hudQuadAspect: Float = 0              // width/height the HUD vertex buffer was built for
     var statsPanelVertexBuffer: MTLBuffer?    // head-locked performance panel quad (VCStatsPanel.swift)
+    var upscaler: VCUpscaler?                 // MetalFX for the eye pictures (VCUpscaler.swift), made on first use
     var menuQuadVertexBuffer: MTLBuffer?      // head-locked menu panel quad (own depth/size)
     var menuQuadAspect: Float = 0
     var splashScreenVertexBuffer: MTLBuffer?  // head-locked full-FOV splash quad at menu depth
@@ -1406,7 +1407,13 @@ actor Renderer {
                 menuFrozenPose = nil
             }
             let worldTexture = (menuActive && !vcMenuLiveWorld) ? (frozenWorldTexture ?? gameTexture) : gameTexture
-            encodeGameStereoScreen(drawables: drawables, commandBuffer: commandBuffer, texture: worldTexture)
+            // MetalFX (Settings › Picture › Upscaling): the game's smaller picture brought up to the base resolution, once
+            // per new game picture. The unwarp of a foveated slice is told the game's own size either way.
+            if upscaler == nil { upscaler = VCUpscaler(device: device) }
+            let upscaled = upscaler?.upscale(worldTexture, waitValue: waitValue, cb: commandBuffer)
+            VCStatsPanel.shared.setUpscaled(upscaled != nil)
+            encodeGameStereoScreen(drawables: drawables, commandBuffer: commandBuffer, texture: upscaled ?? worldTexture,
+                                   logicalSize: SIMD2<Float>(Float(worldTexture.width), Float(worldTexture.height)))
             if vcHudEnabled, let hud = heldHudTexture {
                 encodeGameHud(drawables: drawables, commandBuffer: commandBuffer, texture: hud)
             }
@@ -1491,7 +1498,8 @@ actor Renderer {
     /// disparity + reversed controls).
     private func encodeGameStereoScreen(drawables: [LayerRenderer.Drawable],
                                         commandBuffer: MTLCommandBuffer,
-                                        texture: MTLTexture) {
+                                        texture: MTLTexture,
+                                        logicalSize: SIMD2<Float>? = nil) {
         guard let quadVertexBuffer = stereoScreenVertexBuffer else { return }
 
         // Foveation unwarp: if the slices were rendered with a rate map, cache its
@@ -1554,7 +1562,8 @@ actor Renderer {
             if foveActive, let rb = foveRateBuffer {
                 // Bind the rate map parameter data + slice size for the unwarp fragment.
                 renderEncoder.setFragmentBuffer(rb, offset: 0, index: 0)
-                var texSize = SIMD2<Float>(Float(texture.width), Float(texture.height))
+                // The game's own size, also when the texture is MetalFX's larger copy: the rate map is in its pixels.
+                var texSize = logicalSize ?? SIMD2<Float>(Float(texture.width), Float(texture.height))
                 renderEncoder.setFragmentBytes(&texSize, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
             }
             renderEncoder.setDepthStencilState(depthState)

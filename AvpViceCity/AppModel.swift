@@ -52,6 +52,33 @@ enum GameSettings {
     }()
     static let resDefault: Int = 4
     static let resOptions: [Int] = [0, 1, 2, 3, 4]
+
+    // Picture, as in the games AVP Play builds: a base resolution per eye (a choice), the share of it the game draws at
+    // (a slider), and how that smaller picture is brought up to the base (MetalFX or plain). The engine reads the size
+    // it draws at as VC_RES_W / VC_RES_H (visionos.cpp vcScreenInit); VCUpscaler reads VC_BASE_W/H and VC_UPSCALE.
+    /// The base resolution "Standard" is the drawable at maxRenderQuality 1.0, measured on the headset: 1:1 in the centre.
+    static let baseStandard = (w: 2720, h: 2624)
+    /// Widths offered, 0 = Standard. The height keeps Standard's shape.
+    static let baseWidths: [Int] = [0, 1920, 2208, 2464, 3072, 3456]
+    static let renderScaleRange: ClosedRange<Double> = 0.5...1.0
+    static let renderScaleDefault: Double = 1.0
+    static let upscaleDefault = "metalfx"
+    static func baseSize(width: Int) -> (w: Int, h: Int) {
+        guard width > 0 else { return baseStandard }
+        return (width, even(Double(width) * Double(baseStandard.h) / Double(baseStandard.w)))
+    }
+    static func even(_ v: Double) -> Int { max(2, Int((v / 2).rounded()) * 2) }
+    static func baseWidth() -> Int { UserDefaults.standard.object(forKey: "VC_BASE_WIDTH") as? Int ?? 0 }
+    static func renderScale() -> Double {
+        let v = UserDefaults.standard.object(forKey: "VC_RENDER_SCALE") as? Double ?? renderScaleDefault
+        return min(max(v, renderScaleRange.lowerBound), renderScaleRange.upperBound)
+    }
+    static func upscale() -> String { UserDefaults.standard.string(forKey: "VC_UPSCALE") ?? upscaleDefault }
+    /// The size the game draws each eye at.
+    static func renderSize(baseWidth: Int, scale: Double) -> (w: Int, h: Int) {
+        let b = baseSize(width: baseWidth)
+        return (max(640, even(Double(b.w) * scale)), max(480, even(Double(b.h) * scale)))
+    }
     static let aimSensitivityDefault: Double = 1.0
     /// One-pass stereo (OVR_multiview): both eyes in one world pass. Always on since the
     /// launcher toggle was removed (2026-10-05; default ON since 2026-09-29, every acceptance
@@ -79,7 +106,12 @@ enum GameSettings {
     static func applyToEnvironment() {
         setenv("VC_HUD_SIZE", String(format: "%.3f", hudSize()), 1)
         setenv("VC_MSAA", String(msaa()), 1)
-        setenv("VC_RES", String(res()), 1)
+        setenv("VC_RES", String(res()), 1)       // (the old ladder; VC_RES_W/H below take precedence)
+        let base = baseSize(width: baseWidth())
+        let render = renderSize(baseWidth: baseWidth(), scale: renderScale())
+        setenv("VC_RES_W", String(render.w), 1); setenv("VC_RES_H", String(render.h), 1)
+        setenv("VC_BASE_W", String(base.w), 1); setenv("VC_BASE_H", String(base.h), 1)
+        setenv("VC_UPSCALE", upscale(), 1)
         setenv("VC_AIM_SENSITIVITY", String(format: "%.2f", aimSensitivity()), 1)
         // Device class for the game side (Frontend.cpp: draw-distance slider ceiling/default,
         // island-loading default). 1 = M2 class (assumed values), 0 = M5 or newer (measured).

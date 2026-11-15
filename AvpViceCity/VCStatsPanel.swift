@@ -99,6 +99,7 @@ final class VCStatsPanel: @unchecked Sendable {
     private var gameFrames = 0, displayFrames = 0
     private var compSum = 0.0, compN = 0
     private var eye = (w: 0, h: 0)
+    private var upscaled = false
     private var lastSample = CACurrentMediaTime()
 
     var visible: Bool { lock.lock(); defer { lock.unlock() }; return shown }
@@ -147,6 +148,11 @@ final class VCStatsPanel: @unchecked Sendable {
         eye = (width, height)
     }
 
+    /// Whether the picture shown went through MetalFX (Renderer, every frame).
+    func setUpscaled(_ on: Bool) {
+        lock.lock(); upscaled = on; lock.unlock()
+    }
+
     /// One display frame: its command buffer, whose GPU time is the compositor's share. Once a second the sample is made here.
     func displayFrame(_ cb: MTLCommandBuffer) {
         lock.lock()
@@ -174,7 +180,7 @@ final class VCStatsPanel: @unchecked Sendable {
         let dt = max(now - lastSample, 0.25)
         lastSample = now
         lock.lock()
-        let games = gameFrames, displays = displayFrames, comp = compN > 0 ? compSum / Double(compN) : -1, size = eye
+        let games = gameFrames, displays = displayFrames, comp = compN > 0 ? compSum / Double(compN) : -1, size = eye, mfx = upscaled
         gameFrames = 0; displayFrames = 0; compSum = 0; compN = 0
         lock.unlock()
         var s = KLMetricsSample()
@@ -198,6 +204,12 @@ final class VCStatsPanel: @unchecked Sendable {
         s.memUsedMB = m.used; s.memLeftMB = m.left
         s.thermal = ProcessInfo.processInfo.thermalState.rawValue
         s.eyeW = size.w; s.eyeH = size.h
+        // The base resolution the picture is shown at, and how it gets there (Settings › Picture).
+        let base = VCUpscaler.baseSize
+        if base.w > 0 { s.outW = base.w; s.outH = base.h }
+        let metalfx = ProcessInfo.processInfo.environment["VC_UPSCALE"] == "metalfx"
+        s.upscale = mfx ? 2 : (metalfx ? 1 : 0)
+        if s.upscale == 1 { s.upscaleNote = size.w >= base.w ? "nothing to upscale at 100 %" : "not available" }
         let env = ProcessInfo.processInfo.environment
         let msaa = Int(env["VC_MSAA"] ?? "") ?? 0
         s.path = "ANGLE"

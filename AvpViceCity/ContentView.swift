@@ -19,7 +19,9 @@ struct ContentView: View {
     // GameSettings.applyToEnvironment() pushes them to the environment on start.
     @AppStorage("VC_HUD_SIZE") private var hudSize: Double = GameSettings.hudSizeDefault
     @AppStorage("VC_MSAA") private var msaa: Int = GameSettings.msaaDefault
-    @AppStorage("VC_RES") private var res: Int = GameSettings.resDefault
+    @AppStorage("VC_BASE_WIDTH") private var baseWidth: Int = 0
+    @AppStorage("VC_RENDER_SCALE") private var renderScale: Double = GameSettings.renderScaleDefault
+    @AppStorage("VC_UPSCALE") private var upscaleMode: String = GameSettings.upscaleDefault
     @AppStorage("VC_AIM_SENSITIVITY") private var aimSensitivity: Double = GameSettings.aimSensitivityDefault
 
     // Save-game export / import (SaveGameTransfer.swift). Folder pickers via fileImporter;
@@ -70,16 +72,39 @@ struct ContentView: View {
                     GroupBox(vcT("Picture", "Bild")) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text(vcT("Resolution per eye", "Auflösung je Auge"))
+                                Text(vcT("Base resolution per eye", "Basisauflösung je Auge"))
                                 Spacer()
-                                Text(GameSettings.resLabel(res)).monospacedDigit().foregroundStyle(.secondary)
+                                Picker(vcT("Base resolution per eye", "Basisauflösung je Auge"), selection: $baseWidth) {
+                                    ForEach(GameSettings.baseWidths, id: \.self) { w in
+                                        let b = GameSettings.baseSize(width: w)
+                                        Text(w == 0 ? "Standard (\(b.w) × \(b.h))" : "\(b.w) × \(b.h)").tag(w)
+                                    }
+                                }
+                                .labelsHidden()
                             }
-                            Picker(vcT("Resolution per eye", "Auflösung je Auge"), selection: $res) {
-                                ForEach(GameSettings.resOptions, id: \.self) { n in Text("\(n + 1)").tag(n) }
+                            note(vcT("The picture each eye is shown at; Resolution below is a share of it, and MetalFX enlarges to it. Standard matches the Vision Pro's display one to one in the middle. Higher is sharper and costs graphics time: the game draws about as many more pixels as the number grows, squared.",
+                                     "Das Bild, in dem jedes Auge gezeigt wird; die Auflösung darunter ist ein Anteil davon, und MetalFX vergrößert darauf. Standard entspricht in der Mitte eins zu eins dem Display der Vision Pro. Höher ist schärfer und kostet Grafikzeit: Das Spiel zeichnet etwa so viel mehr Pixel, wie die Zahl wächst, im Quadrat."))
+                            HStack {
+                                Text(vcT("Resolution", "Auflösung"))
+                                Slider(value: $renderScale, in: GameSettings.renderScaleRange, step: 0.05)
+                                Text(String(format: "%.0f %%", renderScale * 100)).monospacedDigit().frame(width: 70)
                             }
-                            .pickerStyle(.segmented).labelsHidden()
-                            note(vcT("How many pixels the game draws for each eye. Higher is sharper and costs graphics time; lower it if the picture stutters. 5 is the default.",
-                                     "Wie viele Pixel das Spiel für jedes Auge zeichnet. Höher ist schärfer und kostet Grafikzeit; verringern, wenn das Bild ruckelt. 5 ist der Standard."))
+                            let size = GameSettings.renderSize(baseWidth: baseWidth, scale: renderScale)
+                            note(vcT("How finely the game is drawn, as a share of the base resolution: now \(size.w) × \(size.h) per eye. Lower it if the picture stutters. 100 % is the default.",
+                                     "Wie fein das Spiel gezeichnet wird, als Anteil der Basisauflösung: jetzt \(size.w) × \(size.h) je Auge. Verringern, wenn das Bild ruckelt. Üblich sind 100 %."))
+                            Picker(vcT("Upscaling", "Hochskalieren"), selection: $upscaleMode) {
+                                Text("MetalFX").tag("metalfx")
+                                Text(vcT("Plain", "Einfach")).tag("plain")
+                            }
+                            .pickerStyle(.segmented)
+                            note(renderScale >= 0.999
+                                 ? vcT("At 100 % there is nothing to enlarge; below it, MetalFX or plain stretching brings the picture up to the base resolution.",
+                                       "Bei 100 % gibt es nichts zu vergrößern; darunter bringt MetalFX oder einfaches Strecken das Bild auf die Basisauflösung.")
+                                 : upscaleMode == "metalfx"
+                                 ? vcT("Apple's MetalFX brings the game's picture up to the base resolution: sharper than plain scaling.",
+                                       "Apples MetalFX bringt das Bild des Spiels auf die Basisauflösung: schärfer als einfaches Skalieren.")
+                                 : vcT("The picture is simply stretched: softer, with no extra work.",
+                                       "Das Bild wird nur gestreckt: weicher, ohne zusätzliche Arbeit."))
                             Text(vcT("Edge smoothing (MSAA)", "Kantenglättung (MSAA)"))
                             Picker("MSAA", selection: $msaa) {
                                 ForEach(GameSettings.msaaOptions, id: \.self) { n in
@@ -167,7 +192,8 @@ struct ContentView: View {
                                      "AVP Play kopiert die Spieldateien aus deiner eigenen Steam-Fassung, wenn es die App installiert. Ein ZIP einer anderen klassischen PC-Fassung geht auch, die Definitive Edition nicht."))
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Label(vcT("Changes apply the next time you start the game.", "Änderungen gelten beim nächsten Start des Spiels."),
+                    Label(vcT("Changes apply the next time you start the game. Resolution and upscaling: if the game already ran since the app opened, the next time you open the app.",
+                               "Änderungen gelten beim nächsten Start des Spiels. Auflösung und Hochskalieren: Lief das Spiel seit dem Öffnen der App schon, beim nächsten Öffnen der App."),
                           systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
                     DisclosureGroup(vcT("Advanced", "Erweitert"), isExpanded: $advancedOpen) {
                         VStack(alignment: .leading, spacing: 14) {
@@ -176,7 +202,9 @@ struct ContentView: View {
                                     Button {
                                         hudSize = GameSettings.hudSizeDefault
                                         msaa = GameSettings.msaaDefault
-                                        res = GameSettings.resDefault
+                                        baseWidth = 0
+                                        renderScale = GameSettings.renderScaleDefault
+                                        upscaleMode = GameSettings.upscaleDefault
                                         aimSensitivity = GameSettings.aimSensitivityDefault
                                     } label: {
                                         Label(vcT("Reset to the \(GameSettings.isM2Device ? "M2" : "M5") defaults", "Auf die Standardwerte für \(GameSettings.isM2Device ? "M2" : "M5") zurücksetzen"),
