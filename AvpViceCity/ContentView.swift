@@ -12,7 +12,17 @@ struct ContentView: View {
 
     @Environment(AppModel.self) private var appModel
     @Environment(\.openImmersiveSpace) private var openImmersiveSpace
+    @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
     @Environment(\.dismissWindow) private var dismissWindow
+
+    // The play area (Room/, from Klepton: KleptonApp.swift BootView, startOrCheckRoom/openRoom): the room space's state, "no play
+    // area yet", and the two settings "Measure room" follows. Rooms are the ones every AVP Play game shares.
+    @ObservedObject private var roomFlow = KLRoomFlow.shared
+    @State private var roomMissing = false
+    @State private var roomFailed = ""
+    @AppStorage(KLRoomGuard.enabledKey) private var roomOn = KLRoomGuard.installDefault
+    @AppStorage(KLRoomGuard.styleKey) private var roomStyle = KLRoomGuard.Style.roomscale.rawValue
+    private var canMeasureRoom: Bool { _ = roomOn; _ = roomStyle; return KLRoomGuard.enabled && KLRoomGuard.style == .roomscale }
 
     // Persisted across launches. Keys == env-var names the renderer reads
     // (see GameSettings). Changing these here writes UserDefaults immediately;
@@ -140,6 +150,12 @@ struct ContentView: View {
                                      "Das Spiel nutzt seine PlayStation-2-Belegung, im Spiel in den Optionen bei der Controller-Belegung zu sehen. Im Fahrzeug schaltet View (Create) die Kamera um, auch in die Ich-Perspektive. Zielen geht am leichtesten mit einem Gewehr: RB (R1) für das Zielfernrohr, dann mit dem Kopf zielen."))
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    // The play area (Room/KleptonRoomSpace.swift RoomSettingsView, from Klepton): "Measure room" goes back to the
+                    // front, which opens the room space.
+                    RoomSettingsView(measure: { showSettings = false; openRoom(.setup) })
+                        .disabled(running || roomFlow.active)
+                    note(vcT("Vice City is shown in a full space, where the room cannot show through: Fade out shows the wall instead.",
+                             "Vice City läuft in einem vollen Raum, durch den das Zimmer nicht scheinen kann: Ausblenden zeigt stattdessen die Wand."))
                     GroupBox(vcT("Performance panel", "Leistungsanzeige")) {
                         VStack(alignment: .leading, spacing: 10) {
                             Toggle(vcT("Show from the start", "Von Anfang an zeigen"), isOn: $statsPanelAtStart)
@@ -245,11 +261,32 @@ struct ContentView: View {
             } else {
                 StartFront(gameInstalled: gameInstalled,
                            starting: appModel.immersiveSpaceState != .closed,
-                           onStart: startGame,
-                           onSettings: { showSettings = true })
+                           onStart: startOrCheckRoom,
+                           onSettings: { showSettings = true },
+                           canMeasureRoom: canMeasureRoom,
+                           roomBusy: roomFlow.active,
+                           onMeasureRoom: { openRoom(.setup) },
+                           roomStatus: { roomStatus })
             }
         }
         .onAppear(perform: refreshGameStatus)
+        // The room check before a start: recognised, measured and saved, or stationary chosen — then the game starts. The room
+        // space has to be gone before the game's opens (Klepton, 2026-10-17: opening the game's while it was up failed).
+        .onChange(of: roomFlow.phase) { _, phase in
+            switch phase {
+            case .done(let outcome):
+                // (the room space closes itself when it is done: KleptonRoomSpace)
+                guard roomFlow.purpose == .check, [.saved, .recognised, .stationary].contains(outcome) else { return }
+                roomMissing = false
+                Task {
+                    await dismissImmersiveSpace()
+                    try? await Task.sleep(for: .milliseconds(300))
+                    startGame()
+                }
+            case .failed(let message): roomFailed = message
+            default: break
+            }
+        }
         .fileImporter(isPresented: $showInstallPicker, allowedContentTypes: [.zip]) { result in
             handleInstallSelection(result)
         }
@@ -409,12 +446,82 @@ struct ContentView: View {
         .frame(width: 400)
     }
 
+    // MARK: play area
+
+    /// Start, with the play area first where it is on: no game without a play area for the room the player is in.
+    private func startOrCheckRoom() {
+        guard appModel.immersiveSpaceState == .closed, !roomFlow.active else { return }
+        guard KLRoomGuard.enabled else { startGame(); return }
+        if KLRoomGuard.style == .stationary { roomLog("[room] Start: stationary play area — no room check"); startGame(); return }
+        if KLRoomStore.load().isEmpty {
+            roomMissing = true
+            roomLog("[room] Start: no play area measured yet — asked for one first")
+            return
+        }
+        openRoom(.check)
+    }
+
+    private func openRoom(_ purpose: KLRoomFlow.Purpose) {
+        guard !roomFlow.active, appModel.immersiveSpaceState == .closed else { return }
+        roomFailed = ""
+        roomFlow.begin(purpose)
+        Task {
+            let r = await openImmersiveSpace(id: KLRoomFlow.spaceID)
+            roomLog("[room] openImmersiveSpace(room) -> \(r)")
+            if case .opened = r { return }
+            roomFlow.close()
+            roomFailed = vcT("The room space could not be opened. Close the app and open it again.",
+                             "Der Raum konnte nicht geöffnet werden. App schließen und wieder öffnen.")
+        }
+    }
+
+    /// Under the quick row: what the room check is doing, or why the game has not started yet. A fixed place, so nothing
+    /// above it moves.
+    @ViewBuilder private var roomStatus: some View {
+        if roomFlow.active && roomFlow.quiet {
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(vcT("Finding the room …", "Raum wird erkannt …")).font(.callout).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 14) {
+                    Button(vcT("Play stationary / seated", "Stationär / sitzend spielen")) { roomFlow.useStationary() }
+                    Button(vcT("Cancel", "Abbrechen"), role: .cancel) { roomFlow.cancel() }
+                }
+                .controlSize(.small)
+            }
+        } else if roomFlow.active {
+            Label(vcT("The room is being measured — follow the card in the room.", "Der Raum wird vermessen – folge der Karte im Raum."),
+                  systemImage: "square.dashed")
+                .font(.callout).foregroundStyle(.secondary)
+        } else if roomMissing {
+            VStack(spacing: 10) {
+                Label(vcT("There is no play area yet. Set one up first — once, for all games — then the game starts.",
+                          "Es gibt noch keinen Spielbereich. Leg zuerst einen an – einmal, für alle Spiele –, dann startet das Spiel."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline).foregroundStyle(.yellow).multilineTextAlignment(.center)
+                HStack(spacing: 14) {
+                    Button(vcT("Set up the play area", "Spielbereich anlegen")) { openRoom(.check) }.buttonStyle(.borderedProminent)
+                    Button(vcT("Play stationary / seated", "Stationär / sitzend spielen")) {
+                        KLRoomGuard.setStyle(.stationary)
+                        roomMissing = false
+                        startGame()
+                    }
+                }
+            }
+        } else if !roomFailed.isEmpty {
+            Text(roomFailed).font(.callout).foregroundStyle(.yellow).multilineTextAlignment(.center)
+        }
+    }
+
     private func startGame() {
         // Persisted settings -> environment, so the render loop + reVC read the chosen
         // values for THIS session (they read env after the immersive space opens).
         GameSettings.applyToEnvironment()
         // Performance panel: shown at the start when the setting says so (Create + Options switch it in the game).
         VCStatsPanel.shared.applySetting()
+        // The play area's edge for this run (Room/VCRoomBoundary.swift), from the settings and rooms as they are now.
+        VCRoomBoundary.prepareForStart()
         showSettings = false
 
         Task { @MainActor in

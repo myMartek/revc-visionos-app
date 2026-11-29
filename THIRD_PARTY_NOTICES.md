@@ -87,12 +87,14 @@ built with the patches from https://github.com/LowRiderXR/visionos-angle-kit
 // POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## Klepton (ANGLE foveation patch, performance panel) — MIT
+## Klepton (ANGLE foveation patch, performance panel, play area) — MIT
 
 `klepton.patch` in visionos-angle-kit is derived from https://github.com/shinyquagsire23/Klepton.
 The performance panel of this fork (`AvpViceCity/KleptonMetrics.swift`, `VCGpuBusy.m`/`.h`, the button logic in
 `VCStatsPanel.swift`) is taken from the Klepton fork https://github.com/myMartek/Klepton (tag toolchain-890),
-under the same licence.
+under the same licence. The play area (`AvpViceCity/Room/`: `kl_room.c`/`.h`, `KleptonRoomStore.swift` and
+`KleptonRoomSpace.swift` copied unchanged, `VCRoomBoundary.swift` adapted from `KleptonBoundary.swift`) is taken from
+the same fork, branch avp-play, toolchain 973 (0530d51), under the same licence.
 
 ```
 Copyright (c) 2026 Max Thomas

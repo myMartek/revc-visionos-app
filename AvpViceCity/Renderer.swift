@@ -822,6 +822,10 @@ actor Renderer {
             for drawable in drawables { drawable.deviceAnchor = a }
         }
 
+        // The play area's edge (Room/VCRoomBoundary.swift): with the pose just reported, so the wall stays in the room when
+        // the compositor reprojects; over everything else.
+        encodePlayArea(drawables: drawables, commandBuffer: commandBuffer)
+
         for drawable in drawables {
             drawable.encodePresent(commandBuffer: commandBuffer)
         }
@@ -833,6 +837,26 @@ actor Renderer {
         commandBuffer.commit()
 
         frame.endSubmission()
+    }
+
+    /// The play area (KLRoomGuard, Room/): the boundary made at Start, fed with this layer's world tracking for the room's
+    /// anchor, drawn where the head is near the edge.
+    private var playAreaWatched = false
+    private func encodePlayArea(drawables: [LayerRenderer.Drawable], commandBuffer: MTLCommandBuffer) {
+        guard let boundary = VCRoomBoundary.current else { return }
+        if !playAreaWatched { playAreaWatched = true; boundary.watch(worldTracking) }
+        for drawable in drawables {
+            guard let anchor = drawable.deviceAnchor?.originFromAnchorTransform else { continue }
+            let head = SIMD3<Float>(anchor.columns.3.x, anchor.columns.3.y, anchor.columns.3.z)
+            guard let state = boundary.prepare(head: head) else { continue }
+            let eyes = drawable.views.indices
+            boundary.encode(state, cb: commandBuffer, color: drawable.colorTextures[0],
+                            layered: layerRenderer.configuration.layout == .layered,
+                            viewports: drawable.views.map { $0.textureMap.viewport },
+                            map: drawable.rasterizationRateMaps.first,
+                            viewFromOrigin: eyes.map { (anchor * drawable.views[$0].transform).inverse },
+                            projection: eyes.map { drawable.computeProjection(viewIndex: $0) })
+        }
     }
 
     func render(drawable: LayerRenderer.Drawable, deviceAnchor: DeviceAnchor, commandBuffer: MTLCommandBuffer) {

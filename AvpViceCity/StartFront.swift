@@ -27,11 +27,17 @@ enum VCText {
 
 func vcT(_ en: String, _ de: String) -> String { VCText.german ? de : en }
 
-struct StartFront: View {
+struct StartFront<RoomStatus: View>: View {
     let gameInstalled: Bool
     let starting: Bool
     let onStart: () -> Void
     let onSettings: () -> Void
+    // The play area (Room/, from Klepton): "Measure room" beside Settings, greyed out rather than hidden where it cannot be
+    // used; the quick row under Start; what the room check is doing (ContentView.roomStatus).
+    var canMeasureRoom = false
+    var roomBusy = false
+    var onMeasureRoom: () -> Void = {}
+    @ViewBuilder var roomStatus: () -> RoomStatus
 
     @State private var controllerConnected = !GCController.controllers().isEmpty
 
@@ -84,14 +90,24 @@ struct StartFront: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.white)
                     .controlSize(.extraLarge)
-                    .disabled(starting || !gameInstalled)
+                    .disabled(starting || !gameInstalled || roomBusy)
                     Button(action: onSettings) {
                         Label(vcT("Settings", "Einstellungen"), systemImage: "gearshape")
                     }
                     .controlSize(.extraLarge)
-                    .disabled(starting)
+                    .disabled(starting || roomBusy)
+                    // Beside Settings, as a Quest asks for its boundary before a game.
+                    Button(action: onMeasureRoom) {
+                        Label(vcT("Measure room", "Raum vermessen"), systemImage: "square.dashed")
+                    }
+                    .controlSize(.extraLarge)
+                    .disabled(!canMeasureRoom || starting || roomBusy)
                     if starting { ProgressView() }
                 }
+                // Room scale / stationary / off, and what is shown at the edge, without going into Settings.
+                RoomQuickSettings()
+                    .disabled(starting || roomBusy)
+                roomStatus()
             }
             .padding(40)
         }
@@ -106,5 +122,5 @@ struct StartFront: View {
 }
 
 #Preview(windowStyle: .automatic) {
-    StartFront(gameInstalled: true, starting: false, onStart: {}, onSettings: {})
+    StartFront(gameInstalled: true, starting: false, onStart: {}, onSettings: {}, roomStatus: { EmptyView() })
 }

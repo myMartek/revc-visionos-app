@@ -19,6 +19,14 @@
 			</array>
 		</dict>
 	</dict>
+	<key>NSWorldSensingUsageDescription</key>
+	<string>Measuring the room finds its walls, furniture and free floor for the play area, and recognises the room again before a game starts.</string>
+	<key>NSHandsTrackingUsageDescription</key>
+	<string>While the play area is drawn, a pinch on the floor draws its edge.</string>
+	<key>KLRoomGuardDefault</key>
+	<string>$(VC_ROOM_GUARD)</string>
+	<key>KLSharedKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)avpplay.shared</string>
 	<key>CFBundleDisplayName</key>
 	<string>reVC for visionOS</string>
 	<key>GCSupportsControllerUserInteraction</key>
