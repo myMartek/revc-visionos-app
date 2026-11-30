@@ -86,6 +86,11 @@ struct AvpViceCityApp: App {
         .windowResizability(.contentSize)
         .defaultSize(width: 1100, height: 620)
 
+        // "Measure room" and the room check before a start (Room/KleptonRoomSpace.swift, from Klepton): a mixed space of its own,
+        // closed again before the game's opens.
+        ImmersiveSpace(id: KLRoomFlow.spaceID) { KleptonRoomSpace() }
+            .immersionStyle(selection: .constant(.mixed), in: .mixed)
+
         ImmersiveSpace(id: appModel.immersiveSpaceID) {
             ImmersiveSpaceContent(appModel: appModel)
         }

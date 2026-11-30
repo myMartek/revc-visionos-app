@@ -11,6 +11,7 @@
 #     KLEPTON_APP_VERSION / KLEPTON_APP_BUILD   CFBundleShortVersionString / CFBundleVersion (optional)
 #     KLEPTON_DISPLAY_OVERRIDE / KLEPTON_DISPLAY_SUFFIX   the app's name (optional)
 #     KL_LX_GAME         the player's Vice City folder (the recipe's tree `game`; read only, used by stage_sync.py)
+#     KLEPTON_ROOM_GUARD 1 or 0: whether the play area (Measure room, the wall at its edge) is on from the start (optional)
 #     KL_SKIP_STAGE=1    AVP Play copies the game data itself afterwards (stage_sync.py); without it this script does
 #   and it takes exit status 0 together with the line BUILD SUCCEEDED as success. A line starting with
 #   `!! install FAILED:` means built but not installed; `!! signing:` a signing problem; anything else a build failure.
@@ -98,6 +99,9 @@ LOG="$WORK/build.log"
 SETTINGS="DEVELOPMENT_TEAM=$TEAM PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE CODE_SIGN_STYLE=Automatic"
 [ -z "${KLEPTON_APP_VERSION:-}" ] || SETTINGS="$SETTINGS MARKETING_VERSION=$KLEPTON_APP_VERSION"
 [ -z "${KLEPTON_APP_BUILD:-}" ] || SETTINGS="$SETTINGS CURRENT_PROJECT_VERSION=$KLEPTON_APP_BUILD"
+# The play area (KLEPTON_ROOM_GUARD, AVP Play's "Measure room" setting for new games): 1 on from the start, 0 off until switched on
+# in the app (Info.plist KLRoomGuardDefault). Anything else is left to the app's default (on).
+case "${KLEPTON_ROOM_GUARD:-}" in 0|1) SETTINGS="$SETTINGS VC_ROOM_GUARD=$KLEPTON_ROOM_GUARD";; esac
 build() {  # build <destination> [extra xcodebuild flags]
   D=$1; shift
   # shellcheck disable=SC2086

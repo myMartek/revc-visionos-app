@@ -11,10 +11,12 @@ file (Toolchain.swift, supports...). So this file names exactly the variables ru
     KLEPTON_DISPLAY_SUFFIX     added to the name
     KLEPTON_EVA                "0" for a free Apple team. The app asks for no entitlement a free team cannot have,
                                so run.sh builds the same app either way (a free team's profile lasts seven days).
+    KLEPTON_ROOM_GUARD         whether the play area (Measure room, the wall at its edge) is on from the start: 1 or 0 (the
+                               app's Info.plist KLRoomGuardDefault; what is chosen in the app wins afterwards)
 
 Deliberately absent, because this app cannot do them (AVP Play then leaves the option out instead of building
-something that does not work): Surreal Touch controllers, test switches, MetalFX and the render-scale preset, the
-room-measuring default and the game-language preset (the game's language is chosen in its own menu).
+something that does not work): Surreal Touch controllers, test switches, MetalFX and the render-scale preset and
+the game-language preset (the game's language is chosen in its own menu).
 Add a name here only together with the code in run.sh that honours it.
 """
 import sys

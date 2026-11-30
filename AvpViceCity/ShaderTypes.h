@@ -27,6 +27,8 @@ typedef NSInteger EnumBackingType;
 #include "VCPlatform.h"
 // The performance panel's GPU and shader counts (VCStatsPanel.swift).
 #include "VCGpuBusy.h"
+// The play area (Room/, copied from Klepton).
+#include "Room/kl_room.h"
 #endif
 
 #endif /* ShaderTypes_h */
